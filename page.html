@@ -988,12 +988,12 @@ function renderHelp() {
   panel.append(el('h2', 'Using the graph'));
   const help = el('div', null, 'help');
   [
-    'The map: the free, one-sided and fixed counts for five cell shapes (squares, triangles, hexagons, cubes and cube faces), with and without holes where the OEIS has an entry, sit in a fixed table, with the eight symmetry-class entries of A000104 below it. A polycube\'s holes are its cavities. Black squares between entries are formulas joining them, and crosses are Jensen\'s series files.',
-    'Click a node to highlight its links on the map and list all its neighbors in this panel.',
-    'Double-click a node, or press Show the neighborhood in this panel, for the neighborhood view: the node in the middle, OEIS entries in labeled groups on the left, and formulas, files, references and OEIS users in columns on the right. Click any neighbor there to move to it; the buttons at the top of the graph step back.',
-    'Shift-click a second node on the map to trace the shortest path from the selected node over the links switched on.',
-    'Widen the map with the Entries shown menu: each step adds a ring of entries, squares centered on the left, then triangles, hexagons, cubes and the rest clockwise.',
-    'Drag a node to move it; scroll to zoom; drag the background to pan; click the background to clear the selection.',
+    'The map sets the free, one-sided and fixed counts for five cell shapes (squares, triangles, hexagons, cubes and cube faces) in a fixed table, with rows for counts with and without holes where the OEIS has an entry, and puts the eight symmetry-class entries of A000104 in a row below the table. A polycube\'s holes are its cavities. Black squares between entries are formulas relating those entries, and crosses are Jensen\'s series files.',
+    'Click a node to highlight its links on the map and list all of its neighbors in the side panel.',
+    'Double-click a node, or press "Show the neighborhood" in the side panel, to put the node in the middle with its neighbors grouped by type on either side. Click a neighbor to open that neighbor\'s neighborhood, and use the buttons above the graph to step back through the nodes you visited.',
+    'Shift-click a second node on the map to trace the shortest path from the selected node, using only the link types checked under "Links".',
+    'The "Entries shown" menu widens the map by one ring of entries per cross-reference step, with squares centered on the left, then triangles, hexagons, cubes, cube faces and other cells clockwise.',
+    'Drag nodes to rearrange the map, scroll to zoom, drag the background to pan, and click the background to clear the selection.',
   ].forEach(t => help.append(el('p', t)));
   panel.append(help);
   const c = d3.rollup(nodes, v => v.length, d => d.type);

@@ -16,6 +16,8 @@ Iwan Jensen's series files.
   polyforms
 - `universe.tsv`: entries in the graph
 - `graph.json`: nodes and links of the graph
+- `polyform-diff.md`: graph entries missing from the Polyform Index, and Polyform Index entries
+  that are dead, unknown or outside the graph
 - `vendor/d3.min.js`: D3 7.9.0, under the ISC license in `vendor/LICENSE-d3.txt`
 - `.github/workflows/pages.yml`: publishes `index.html` to GitHub Pages on every push to `main`
 
@@ -27,6 +29,7 @@ python3 -I viz.py index --run
 python3 -I viz.py universe --run --unlinked all
 python3 -I viz.py graph --run --records ~/charlesreid1/oeis
 python3 -I viz.py html --run
+python3 -I viz.py diff --run
 ```
 
 Without `--run`, a subcommand prints its steps and writes nothing.
@@ -45,6 +48,11 @@ Without `--run`, a subcommand prints its steps and writes nothing.
    the path to a checkout of `charlesreid1/oeis`; without `--records`, `graph` looks for an `oeis`
    folder beside this repo.
 5. `html` puts `vendor/d3.min.js` and `graph.json` into `page.html` and writes `index.html`.
+6. `diff` reads every page of the Polyform Index by following its links from the main page,
+   compares the pages with `universe.tsv`, and writes `polyform-diff.md`. That file lists the graph
+   entries that appear on no Polyform Index page, grouped by the OEIS index line they came from,
+   and the Polyform Index entries that are dead in the OEIS, missing from the oeisdata clone, or
+   outside the graph.
 
 ## License
 

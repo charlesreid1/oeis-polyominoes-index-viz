@@ -11,6 +11,7 @@ Every subcommand prints what it would do; --run does it. Run them in this order:
   graph     nodes and links from the entries and the records of the oeis repo (jensen/, holey/,
             a000104/), written to graph.json; --records gives the oeis repo's path
   html      index.html: page.html with vendor/d3.min.js and graph.json inlined
+  diff      polyform-diff.md: universe.tsv against every page of the polyform index
 
 The entries: the core (CORE below), the entries on the index lines and polyform index pages, and
 entries outside the index that cross-reference NEAR_CORE either way with a polyform word in the
@@ -81,6 +82,28 @@ def xrefs(e, a):
 
 # ---- OEIS index ----
 
+def polyform_page(page):
+    """The raw wikitext of one polyform index page, cached in data/polyform/."""
+    cache = os.path.join(DATA, 'polyform', page + '.txt')
+    if not os.path.exists(cache):
+        os.makedirs(os.path.dirname(cache), exist_ok=True)
+        time.sleep(2)
+        req = urllib.request.Request(POLYFORM_URL % page, headers={'User-Agent': 'oeis-index-reader'})
+        open(cache, 'wb').write(urllib.request.urlopen(req, timeout=60).read())
+    return open(cache, encoding='utf-8').read()
+
+
+def polyform_index():
+    """{page: wikitext} for every page of the polyform index, found by following PF- links from its main page."""
+    pages, queue = {}, ['Polyform-index']
+    while queue:
+        p = queue.pop(0)
+        if p not in pages:
+            pages[p] = polyform_page(p)
+            queue += [q.strip() for q in re.findall(r'\[\[(PF-[^\]|#]+)', pages[p])]
+    return pages
+
+
 def index_lines():
     """(section, label, [A-numbers]) for every kept index line."""
     os.makedirs(DATA, exist_ok=True)
@@ -104,14 +127,8 @@ def index_lines():
                 out.append((sec, label, anums))
     # polyform index pages: the entry that starts each line, under the page's title and section heading
     for page in POLYFORM_PAGES:
-        cache = os.path.join(DATA, 'polyform', page + '.txt')
-        if not os.path.exists(cache):
-            os.makedirs(os.path.dirname(cache), exist_ok=True)
-            time.sleep(2)
-            req = urllib.request.Request(POLYFORM_URL % page, headers={'User-Agent': 'oeis-index-reader'})
-            open(cache, 'wb').write(urllib.request.urlopen(req, timeout=60).read())
         title, heading, by = page, '', collections.OrderedDict()
-        for line in open(cache, encoding='utf-8'):
+        for line in polyform_page(page).splitlines():
             m = re.match(r'<font[^>]*>(.*?)</font>', line) or re.match(r'=+\s*(.*?)\s*=+\s*$', line)
             if m and line.startswith('<font'):
                 title = re.sub(r'<[^>]+>', '', m.group(1)).strip()
@@ -543,9 +560,79 @@ def html(run):
         print('wrote', path)
 
 
+LATTICE = re.compile(r'lattice|honeycomb|-step|Kagome', re.I)
+
+
+def diff(run):
+    """polyform-diff.md: the graph's entries on no page of the polyform index, and the index's dead entries."""
+    pages = polyform_index()
+    starts = collections.defaultdict(list)
+    mentioned = set()
+    for p, text in pages.items():
+        for line in text.splitlines():
+            mentioned.update(ANUM.findall(line))
+            # an index entry starts a line or sits in a table row
+            for a in ANUM.findall(line) if line.startswith('|') else re.findall(r'^\s*(A\d{6})\b', line):
+                if p not in starts[a]:
+                    starts[a].append(p)
+    db = scan()
+    uni = {r['anum']: r for r in tsv(os.path.join(HERE, 'universe.tsv'))}
+    idx = {r['anum']: r['index lines'] for r in tsv(os.path.join(HERE, 'index.tsv'))}
+    groups = collections.OrderedDict()
+    for a in sorted(set(uni) - mentioned):
+        if uni[a]['source'] == 'linked to the core':
+            g = ('On neither the OEIS index nor the Polyform Index, linked to A000104, A000105 or A006724 '
+                 'by cross-references')
+        else:
+            g = 'On the OEIS index (%s)' % '; '.join('Section %s, line "%s"' % tuple(s.split(': ', 1))
+                                                     for s in idx[a].split(' | '))
+            if idx[a] == 'Pol: polygons':
+                g += ', on a lattice' if LATTICE.search(uni[a]['name']) else ', not on a lattice'
+        groups.setdefault(g, []).append(a)
+    dead = sorted(a for a in starts if 'dead' in db.get(a, ('', '', ''))[1].split(','))
+    missing = sorted(a for a in starts if a not in db)
+    other = sorted(a for a in set(starts) - set(uni) - set(dead) - set(missing))
+    by_page = collections.Counter(p for a in other for p in starts[a])
+    read = min(os.path.getmtime(os.path.join(DATA, 'polyform', p + '.txt')) for p in pages)
+    when = time.strftime('%b %-d %Y', time.localtime(read))
+    commit = subprocess.run(['git', '-C', OEISDATA, 'log', '-1', '--format=%h %cs'],
+                            capture_output=True, text=True).stdout.split()
+    out = ['# Graph entries compared with the Polyform Index', '',
+           '`viz.py diff` compares the %s entries of the graph (`universe.tsv`, from oeisdata commit %s of %s) '
+           'with the %s entries that start a line or sit in a table row on the %d pages of the Polyform Index '
+           '(https://oeis.org/wiki/Polyform-index), read %s.'
+           % (format(len(uni), ','), commit[0], commit[1], format(len(starts), ','), len(pages), when), '',
+           '## Entries of the graph on no page of the Polyform Index', '']
+    # the entries on neither index first, the polygons not on a lattice last
+    groups = collections.OrderedDict(sorted(groups.items(), key=lambda kv: (
+        not kv[0].startswith('On neither'), kv[0].endswith('not on a lattice'), 'animals' not in kv[0])))
+    for g, anums in groups.items():
+        out += ['%s (%d):' % (g, len(anums)), '']
+        out += ['- %s %s' % (a, uni[a]['name']) for a in anums]
+        out += ['']
+    out += ['## Entries of the Polyform Index that are dead in the OEIS', '']
+    out += ['- %s on %s: %s' % (a, ', '.join(starts[a]), db[a][0]) for a in dead] or ['- none']
+    out += ['', '## A-numbers of the Polyform Index with no entry in the oeisdata commit', '']
+    out += ['- %s on %s' % (a, ', '.join(starts[a])) for a in missing] or ['- none']
+    out += ['', '## Live entries of the Polyform Index outside the graph', '',
+            'The graph reads the pages for squares, triangles, hexagons, cubes and cube faces (%s). '
+            '%d live entries of the Polyform Index are not in the graph, by page:'
+            % (', '.join(POLYFORM_PAGES), len(other)), '']
+    out += ['- %s: %d' % (p, n) for p, n in sorted(by_page.items())]
+    text = '\n'.join(out) + '\n'
+    print('%d pages, %d index entries; %d graph entries on no page; %d dead, %d missing, %d not in the graph'
+          % (len(pages), len(starts), sum(map(len, groups.values())), len(dead), len(missing), len(other)))
+    for g, anums in groups.items():
+        print('  %-100s %d' % (g, len(anums)))
+    if run:
+        path = os.path.join(HERE, 'polyform-diff.md')
+        open(path, 'w', encoding='utf-8').write(text)
+        print('wrote', path)
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['clone', 'index', 'universe', 'graph', 'html'])
+    ap.add_argument('cmd', choices=['clone', 'index', 'universe', 'graph', 'html', 'diff'])
     ap.add_argument('--run', action='store_true')
     ap.add_argument('--unlinked', choices=['none', 'sample', 'all'], default='none',
                     help='universe: index entries not linked to the seeds to keep')
@@ -558,7 +645,7 @@ def main():
         REPO = os.path.abspath(os.path.expanduser(a.records))
     if a.cmd == 'graph' and not os.path.exists(os.path.join(REPO, 'jensen', 'ledger.tsv')):
         sys.exit("graph needs the oeis repo's records: no jensen/ledger.tsv under %s; pass --records PATH" % REPO)
-    {'clone': clone, 'index': index, 'universe': universe, 'graph': graph, 'html': html}[a.cmd](a.run)
+    {'clone': clone, 'index': index, 'universe': universe, 'graph': graph, 'html': html, 'diff': diff}[a.cmd](a.run)
 
 
 if __name__ == '__main__':
